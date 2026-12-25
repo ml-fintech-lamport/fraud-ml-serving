@@ -1,6 +1,6 @@
-@'
 # Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 
@@ -29,4 +29,3 @@ mlartifacts/
 
 # Logs
 *.log
-'@ | Set-Content .gitignore -Encoding ascii
