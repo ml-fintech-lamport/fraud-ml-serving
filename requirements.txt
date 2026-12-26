@@ -1,0 +1,26 @@
+# Fraud ML Serving
+# Runtime: Python 3.12
+# Direct dependencies pinned for reproducible model serving.
+
+# Model registry and serialization
+mlflow==3.18.0
+skops==0.16.0
+joblib==1.6.0
+
+# Machine learning and numerical computation
+scikit-learn==1.9.1
+xgboost==3.4.1
+numpy==2.5.5
+scipy==1.18.1
+pandas==3.1.1
+
+# REST API and validation
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+
+# Monitoring
+prometheus-client==0.26.0
+
+# HTTP communication and connection error handling
+requests==2.34.2

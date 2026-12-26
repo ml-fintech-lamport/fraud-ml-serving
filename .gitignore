@@ -1,0 +1,31 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Model artifacts
+models/
+artifacts/
+mlruns/
+mlartifacts/
+*.joblib
+*.pkl
+*.skops
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
