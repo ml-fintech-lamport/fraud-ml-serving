@@ -16,7 +16,7 @@ from app.fingerprint import verify_fingerprint
 logger = logging.getLogger(__name__)
 
 
-def is_retryable(exc: Exception) -> bool:
+def _is_retryable_exception(exc: Exception) -> bool:
 
     if isinstance(exc, requests.exceptions.SSLError):
         return False
@@ -48,25 +48,48 @@ def is_retryable(exc: Exception) -> bool:
     return False
 
 
+def is_retryable(exc: Exception) -> bool:
+    if not _is_retryable_exception(exc):
+        return False
+
+    # MLflow may wrap a permanent TLS/auth/configuration failure in a generic
+    # INTERNAL_ERROR. Do not turn such a failure into an infinite retry loop.
+    seen = {id(exc)}
+    cause = exc.__cause__ or exc.__context__
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, (
+            requests.exceptions.SSLError,
+            requests.exceptions.HTTPError,
+            MlflowException,
+            ValueError,
+            FileNotFoundError,
+        )) and not _is_retryable_exception(cause):
+            return False
+        cause = cause.__cause__ or cause.__context__
+    return True
+
+
 async def initialize_model(app: FastAPI):
 
     MODEL_LOADED.set(0)
 
     app.state.predictor = None
     app.state.settings = None
+    app.state.initialization_failed = False
+    settings = None
 
     try:
         settings = Settings.from_env()
 
         delay = settings.model_load_retry_delay
-        max_attempts = settings.model_load_max_attempts
-
-        for attempt in range(1, max_attempts + 1):
+        attempt = 0
+        while True:
+            attempt += 1
 
             logger.info(
-                "Model loading attempt %s/%s",
+                "Model loading attempt %s",
                 attempt,
-                max_attempts,
             )
 
             try:
@@ -80,10 +103,7 @@ async def initialize_model(app: FastAPI):
 
             except Exception as exc:
 
-                if (
-                    attempt >= max_attempts
-                    or not is_retryable(exc)
-                ):
+                if not is_retryable(exc):
                     raise
 
                 logger.warning(
@@ -133,6 +153,9 @@ async def initialize_model(app: FastAPI):
             return
 
     except asyncio.CancelledError:
+        app.state.predictor = None
+        app.state.settings = None
+        MODEL_LOADED.set(0)
         raise
 
     except Exception as exc:
@@ -141,6 +164,16 @@ async def initialize_model(app: FastAPI):
         app.state.settings = None
 
         MODEL_LOADED.set(0)
+
+        # Latch terminal registry/integrity failures until an operator restarts
+        # the process. Never trigger a self-restart loop. Missing local models
+        # remain a supported offline-development state (including CI).
+        app.state.initialization_failed = (
+            settings is None
+            or settings.environment != "development"
+            or settings.model_uri.startswith("models:")
+            or settings.fingerprint_payload_path is not None
+        )
 
         logger.error(
             "Model initialization failed: %s",

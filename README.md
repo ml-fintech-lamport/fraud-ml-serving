@@ -102,11 +102,35 @@ Pinned model URI:
 models:/FinTech-Fraud-Xgboost-Candidate/1
 ```
 
-Production deployment mode requires an explicitly versioned MLflow URI.
+Production and integration modes require an explicitly versioned MLflow URI.
 
 Mutable model aliases are not accepted.
 
 The current model is intended for integration and load testing. Independent final evaluation and business approval are required before real financial use.
+
+The candidate is reported to have the model-version tag `approved_for_production=no`.
+The service does not alter registry tags. `APP_ENV=production` reads the exact pinned
+model version through MLflow and requires `approved_for_production=yes` before
+loading its artifacts. Missing tags, `no`, other values, permission errors, and
+metadata for a different model/version cannot authorize production startup.
+Approval is checked at startup, not continuously; revocation of approval requires
+stopping/redeploying the service. The registry approval check supplements, and does
+not replace, independent model evaluation and deployment authorization.
+
+Use `APP_ENV=integration` for the team's candidate integration/load tests. This
+explicit mode permits the unapproved candidate but still requires a pinned registry
+version, fingerprint verification, and all normal input/model validation. It must
+not serve real financial decisions. Development with a registry URI also requires
+fingerprint verification. Only local-file development may omit the reference file.
+
+```powershell
+$env:APP_ENV = "integration"
+$env:MODEL_URI = "models:/FinTech-Fraud-Xgboost-Candidate/1"
+$env:MODEL_VERSION = "1"
+$env:FINGERPRINT_PAYLOAD_PATH = "/reference/transactions.jsonl"
+# The deployment supplies connectivity; never put credentials in source control.
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
 ## 6. Local Installation
 
@@ -130,7 +154,7 @@ See `.env.example` for the configuration template.
 
 | Variable | Default / Example |
 |---|---|
-| APP_ENV | development |
+| APP_ENV | development; integration for candidate tests; production requires approval |
 | MODEL_URI | models:/FinTech-Fraud-Xgboost-Candidate/1 |
 | MODEL_VERSION | 1 |
 | MLFLOW_TRACKING_URI | Deployment-specific |
@@ -138,9 +162,8 @@ See `.env.example` for the configuration template.
 | MLFLOW_TRACKING_PASSWORD | Injected secret |
 | PREDICTION_THRESHOLD | 0.5 |
 | INFERENCE_THREADS | 1 |
-| MODEL_LOAD_MAX_ATTEMPTS | 5 |
 | MODEL_LOAD_RETRY_DELAY | 5 seconds |
-| FINGERPRINT_PAYLOAD_PATH | Reference JSONL path |
+| FINGERPRINT_PAYLOAD_PATH | Required reference JSONL path for registry models |
 
 The `.env.example` file is a configuration template and is not automatically loaded by the application.
 
@@ -231,6 +254,12 @@ Inference latency varies with hardware and workload.
 | 422 | Invalid request or feature schema |
 | 503 | Model unavailable or inference failure |
 
+HTTP 422 responses use `{"detail": [{"loc": ["body", "features"],
+"type": "value_error", "msg": "Invalid request value"}]}`. Each error contains
+only `loc`, `type`, and the generic `msg`; submitted values, validator context,
+and exception messages are excluded. Unknown submitted field names in `loc` are
+redacted as `<field>` so that an unexpected key cannot echo a secret.
+
 The service propagates valid X-Trace-Id headers and generates identifiers when necessary.
 
 ## 10. Uncertainty Quantification
@@ -273,9 +302,15 @@ Verification has succeeded in:
 - Windows with Python 3.12.10.
 - Linux Docker with Python 3.12.16.
 
-Fingerprint verification is mandatory during startup in production deployment mode.
+Fingerprint verification is mandatory whenever a `models:/` registry URI is used,
+including in development and integration. Local-file development can omit it;
+when a reference path is supplied, verification is always enforced.
 
-If verification fails, the application remains alive but readiness and prediction endpoints return HTTP 503.
+If verification fails, the service enters a latched fatal state: liveness,
+readiness, and prediction endpoints return HTTP 503, and `ml_model_loaded` stays
+zero. No partially verified predictor is published. The service does not retry
+verification or restart itself. Correct the approved artifact/reference/configuration
+and explicitly restart the process to recover; a health request cannot clear the latch.
 
 The fingerprint validates reference prediction consistency, not overall model accuracy or production suitability.
 
@@ -300,11 +335,35 @@ Default retry policy:
 | 2 | 10 seconds |
 | 3 | 20 seconds |
 | 4 | 40 seconds |
-| 5 | No further retry |
+| 5 and later | 60 seconds, repeated indefinitely |
 
 Permanent configuration and fingerprint errors are not retried.
 
-After retry exhaustion, the service remains unready and requires a restart to attempt initialization again.
+Temporary connectivity failures retry indefinitely, including temporary failures
+reading production-approval metadata. HTTP 429/500/502/503/504 and recognized
+MLflow temporary errors are retried; TLS, authentication/authorization, missing
+model, invalid configuration, and verification failures are not. Shutdown cancels
+the loading coroutine or its backoff sleep without publishing a predictor. A
+blocking MLflow call already running in a worker thread cannot be forcibly stopped
+by cancelling the coroutine; configure MLflow HTTP timeouts in the deployment to
+bound shutdown time. `MODEL_LOAD_MAX_ATTEMPTS` is obsolete and ignored, including
+in older deployment environments.
+
+During temporary failures `/health` remains 200, `/ready` remains 503, and the
+model-loaded gauge remains zero. Terminal registry, configuration, approval, or
+fingerprint failures latch `/health` to 503 as well. A missing local development
+model without a reference file remains a nonfatal offline-development state;
+this preserves the CI container smoke test.
+
+The fatal-error policy intentionally uses an unhealthy state with operator-controlled
+recovery rather than a self-restart loop. Docker HEALTHCHECK marks the container
+unhealthy; Docker does not automatically restart an unhealthy container. Alert on
+this state and correct the cause before restarting. Any platform that restarts on
+failed liveness probes must enforce backoff and a finite failure budget/circuit
+breaker, then stop the rollout and require operator intervention. Do not use an
+unbounded restart-on-health-failure policy for this deployment. These platform
+controls must be supplied by the shared deployment repository; no deployment
+manifests or external settings are changed here.
 
 ## 13. Monitoring
 
@@ -341,7 +400,7 @@ python -m pytest tests/ -v
 Latest recorded result:
 
 ```text
-90 passed, 1 warning
+145 passed, 1 warning
 ```
 
 Coverage areas:
@@ -356,6 +415,8 @@ Coverage areas:
 - Asynchronous initialization.
 - Retry behavior.
 - Fingerprint calculation and verification.
+- Mandatory registry verification in development and integration.
+- Production approval, terminal liveness failure, and cancellation safety.
 
 The remaining warning originates from an OpenTelemetry dependency deprecation.
 
@@ -469,7 +530,7 @@ Kubernetes manifests, resource limits, autoscaling and CI/CD integration are coo
 | Windows fingerprint | Validated |
 | Linux Docker fingerprint | Validated |
 | FastAPI inference | Validated |
-| Automated tests | 90 passed |
+| Automated tests | 145 passed |
 | Prometheus metrics endpoint | Validated locally |
 | Non-root container | Validated |
 | Read-only container execution | Validated locally |

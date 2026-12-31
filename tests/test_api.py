@@ -167,3 +167,42 @@ def test_metrics(client, payload):
     assert "ml_inference_seconds_count" in response.text
     assert "ml_uncertainty_count" in response.text
     assert "ml_model_loaded 1.0" in response.text
+
+
+def test_validation_contract_does_not_expose_feature_values(client, payload):
+    submitted_secret = "submitted-secret-value-123"
+    payload["features"]["V1"] = submitted_secret
+    response = client.post("/predict", json=payload)
+    assert response.status_code == 422
+    assert response.json() == {"detail": [{
+        "loc": ["body", "features"],
+        "type": "value_error",
+        "msg": "Invalid request value",
+    }]}
+    assert submitted_secret not in response.text
+
+
+def test_validation_redacts_unknown_field_names(client, payload):
+    payload["sensitive-submitted-field-name"] = "submitted-secret-value"
+    response = client.post("/predict", json=payload)
+    assert response.status_code == 422
+    assert response.json()["detail"] == [{
+        "loc": ["body", "<field>"],
+        "type": "extra_forbidden",
+        "msg": "Invalid request value",
+    }]
+    assert "sensitive-submitted-field-name" not in response.text
+    assert "submitted-secret-value" not in response.text
+
+
+def test_malformed_json_has_safe_validation_contract(client):
+    response = client.post(
+        "/predict", content='{"features": submitted-secret}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+    for error in response.json()["detail"]:
+        assert set(error) == {"loc", "type", "msg"}
+        assert error["type"] == "json_invalid"
+        assert error["msg"] == "Invalid request value"
+    assert "submitted-secret" not in response.text

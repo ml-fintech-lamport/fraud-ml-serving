@@ -12,7 +12,6 @@ class Settings:
     prediction_threshold: float
     inference_threads: int
     environment: str
-    model_load_max_attempts: int = 5
     model_load_retry_delay: float = 5.0
     fingerprint_payload_path: str | None = None
 
@@ -34,9 +33,6 @@ class Settings:
             environment=os.getenv(
                 "APP_ENV", "development"
             ),
-            model_load_max_attempts=int(
-                os.getenv("MODEL_LOAD_MAX_ATTEMPTS", "5")
-            ),
             model_load_retry_delay=float(
                 os.getenv("MODEL_LOAD_RETRY_DELAY", "5")
             ),
@@ -53,6 +49,7 @@ class Settings:
 
         if settings.environment not in (
             "development",
+            "integration",
             "production",
         ):
             raise ValueError("Invalid APP_ENV")
@@ -65,11 +62,6 @@ class Settings:
         if settings.inference_threads < 1:
             raise ValueError(
                 "INFERENCE_THREADS must be at least 1"
-            )
-
-        if not 1 <= settings.model_load_max_attempts <= 10:
-            raise ValueError(
-                "MODEL_LOAD_MAX_ATTEMPTS must be between 1 and 10"
             )
 
         if (
@@ -96,9 +88,9 @@ class Settings:
                     "MODEL_URI and MODEL_VERSION do not match"
                 )
 
-        elif settings.environment == "production":
+        elif settings.environment != "development":
             raise ValueError(
-                "Production requires a versioned MLflow model URI"
+                f"{settings.environment.capitalize()} requires a versioned MLflow model URI"
             )
 
         if settings.fingerprint_payload_path is not None:
@@ -107,10 +99,10 @@ class Settings:
                     "FINGERPRINT_PAYLOAD_PATH cannot be empty"
                 )
 
-        if settings.environment == "production":
+        if settings.model_uri.startswith("models:"):
             if not settings.fingerprint_payload_path:
                 raise ValueError(
-                    "Production requires FINGERPRINT_PAYLOAD_PATH"
+                    "Registry models require FINGERPRINT_PAYLOAD_PATH"
                 )
 
         return settings

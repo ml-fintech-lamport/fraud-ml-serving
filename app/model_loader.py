@@ -1,7 +1,9 @@
 
 import logging
+import re
 
 import mlflow.sklearn
+from mlflow import MlflowClient
 
 from app.config import Settings
 
@@ -17,6 +19,24 @@ def load_model(settings: Settings):
     """Load and validate the configured fraud model."""
 
     logger.info("Loading fraud model")
+
+    if settings.environment == "production":
+        match = re.fullmatch(r"models:/([^/@]+)/([1-9][0-9]*)", settings.model_uri)
+        if match is None:
+            raise ValueError("Production requires a versioned MLflow model URI")
+        name, version = match.groups()
+        if version != settings.model_version:
+            raise ValueError("Invalid production model version")
+        metadata = MlflowClient().get_model_version(name, version)
+        if (
+            metadata.name != name
+            or str(metadata.version) != version
+            or (metadata.tags or {}).get("approved_for_production") != "yes"
+        ):
+            raise ValueError("Model version is not approved for production")
+
+    elif settings.environment == "integration":
+        logger.warning("Integration mode: model is not approved for financial decisions")
 
     # Load the model from MLflow or a local directory.
     model = mlflow.sklearn.load_model(settings.model_uri)

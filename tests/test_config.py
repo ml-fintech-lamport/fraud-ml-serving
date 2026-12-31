@@ -15,13 +15,16 @@ def clean_environment(monkeypatch):
         "MODEL_VERSION",
         "PREDICTION_THRESHOLD",
         "INFERENCE_THREADS",
+        "FINGERPRINT_PAYLOAD_PATH",
+        "MODEL_LOAD_RETRY_DELAY",
     ]
 
     for variable in variables:
         monkeypatch.delenv(variable, raising=False)
 
 
-def test_default_settings():
+def test_default_settings(monkeypatch):
+    monkeypatch.setenv("FINGERPRINT_PAYLOAD_PATH", "reference.jsonl")
     settings = Settings.from_env()
 
     assert settings.model_uri == MODEL_URI
@@ -133,7 +136,7 @@ def test_production_requires_fingerprint_path(monkeypatch):
 
     with pytest.raises(
         ValueError,
-        match="Production requires FINGERPRINT_PAYLOAD_PATH",
+        match="Registry models require FINGERPRINT_PAYLOAD_PATH",
     ):
         Settings.from_env()
 
@@ -153,7 +156,7 @@ def test_empty_fingerprint_path_rejected(monkeypatch):
 
 def test_development_without_fingerprint(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.setenv("MODEL_URI", MODEL_URI)
+    monkeypatch.setenv("MODEL_URI", "./models")
     monkeypatch.setenv("MODEL_VERSION", "1")
     monkeypatch.delenv(
         "FINGERPRINT_PAYLOAD_PATH",
@@ -179,3 +182,32 @@ def test_development_with_fingerprint(monkeypatch):
     assert settings.fingerprint_payload_path == (
         "/reference/transactions.jsonl"
     )
+
+
+@pytest.mark.parametrize("environment", ["development", "integration", "production"])
+def test_registry_requires_fingerprint_in_every_environment(monkeypatch, environment):
+    monkeypatch.setenv("APP_ENV", environment)
+    monkeypatch.setenv("MODEL_URI", MODEL_URI)
+    with pytest.raises(ValueError, match="Registry models require"):
+        Settings.from_env()
+
+
+def test_explicit_integration_mode(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "integration")
+    monkeypatch.setenv("FINGERPRINT_PAYLOAD_PATH", "reference.jsonl")
+    assert Settings.from_env().environment == "integration"
+
+
+def test_integration_rejects_local_model(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "integration")
+    monkeypatch.setenv("MODEL_URI", "./models")
+    with pytest.raises(ValueError, match="versioned MLflow model URI"):
+        Settings.from_env()
+
+
+@pytest.mark.parametrize("delay", ["0", "-1", "61", "nan", "inf"])
+def test_invalid_retry_delay(monkeypatch, delay):
+    monkeypatch.setenv("MODEL_URI", "./models")
+    monkeypatch.setenv("MODEL_LOAD_RETRY_DELAY", delay)
+    with pytest.raises(ValueError, match="MODEL_LOAD_RETRY_DELAY"):
+        Settings.from_env()

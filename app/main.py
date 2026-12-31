@@ -15,6 +15,7 @@ from prometheus_client import (
 )
 
 from app.schemas import PredictRequest, PredictResponse
+from app.model_loader import EXPECTED_FEATURES
 from app.middleware import trace_request
 from app.startup import initialize_model
 
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI):
 
     app.state.predictor = None
     app.state.settings = None
+    app.state.initialization_failed = False
 
     MODEL_LOADED.set(0)
 
@@ -83,8 +85,15 @@ async def validation_error_handler(
 
     errors = [
         {
-            "loc": error["loc"],
+            "loc": [
+                part if isinstance(part, int) or part in (
+                    "body", "query", "path", "header", "cookie",
+                    "transaction_id", "features", *EXPECTED_FEATURES,
+                ) else "<field>"
+                for part in error["loc"]
+            ],
             "type": error["type"],
+            "msg": "Invalid request value",
         }
         for error in exc.errors()
     ]
@@ -103,7 +112,12 @@ async def validation_error_handler(
 
 
 @app.get("/health")
-def health():
+def health(request: Request):
+    if getattr(request.app.state, "initialization_failed", False):
+        raise HTTPException(
+            status_code=503,
+            detail="Model initialization failed; operator intervention required",
+        )
     return {"status": "UP"}
 
 
