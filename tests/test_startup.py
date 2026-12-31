@@ -101,14 +101,19 @@ def test_non_blocking_model_loading(monkeypatch, payload):
             release_loading.set()
 
 
-def test_model_loading_failure(monkeypatch, payload):
+@pytest.mark.parametrize("error", [RuntimeError("permanent initialization failure"), ValueError("unsafe model artifact")])
+def test_model_loading_failure(monkeypatch, payload, error):
     monkeypatch.setattr(
         "app.startup.load_model",
-        Mock(side_effect=RuntimeError("MLflow unavailable")),
+        Mock(side_effect=error),
     )
 
     with TestClient(app) as client:
-        assert client.get("/health").status_code == 200
+        deadline = time.monotonic() + 5
+        while client.get("/health").status_code == 200:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert client.get("/health").status_code == 503
         assert client.get("/ready").status_code == 503
 
         response = client.post(
@@ -123,6 +128,28 @@ def test_model_loading_failure(monkeypatch, payload):
 
         metrics = client.get("/metrics")
         assert "ml_model_loaded 0.0" in metrics.text
+
+
+def test_temporary_registry_failure_preserves_liveness(monkeypatch, payload):
+    failed = Event()
+
+    def offline(settings):
+        failed.set()
+        raise ConnectionError("offline registry")
+
+    loader = Mock(side_effect=offline)
+    monkeypatch.setenv("APP_ENV", "integration")
+    monkeypatch.setenv("MODEL_URI", "models:/FinTech-Fraud-Xgboost-Candidate/1")
+    monkeypatch.setenv("FINGERPRINT_PAYLOAD_PATH", "reference.jsonl")
+    monkeypatch.setenv("MODEL_LOAD_RETRY_DELAY", "60")
+    monkeypatch.setattr("app.startup.load_model", loader)
+    with TestClient(app) as client:
+        assert failed.wait(timeout=5)
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 503
+        assert client.post("/predict", json=payload).status_code == 503
+        assert "ml_model_loaded 0.0" in client.get("/metrics").text
+        assert loader.call_count == 1
 
 
 @pytest.mark.parametrize("error", [

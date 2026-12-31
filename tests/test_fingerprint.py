@@ -15,7 +15,8 @@ from app.fingerprint import (
 
 
 @pytest.fixture
-def reference_file(tmp_path):
+def reference_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("FINGERPRINT_REFERENCE_ROOT", str(tmp_path))
     path = tmp_path / "transactions.jsonl"
 
     rows = [
@@ -151,3 +152,26 @@ def test_invalid_probability_count(model, reference_file):
         ValueError, match="Invalid probability count"
     ):
         calculate_fingerprint(model, frame)
+
+
+def test_reference_path_outside_explicit_root_is_rejected(reference_file, tmp_path):
+    with pytest.raises(ValueError, match="outside"):
+        load_reference_payloads(reference_file, allowed_root=tmp_path / "approved")
+
+
+def test_reference_parent_traversal_is_rejected(reference_file):
+    with pytest.raises(ValueError, match="approved directory"):
+        load_reference_payloads(reference_file.parent / ".." / reference_file.name)
+
+
+def test_more_than_200_reference_transactions_is_rejected(reference_file):
+    line = reference_file.read_text(encoding="utf-8").splitlines()[0]
+    reference_file.write_text("\n".join([line] * 201), encoding="utf-8")
+    with pytest.raises(ValueError, match="Expected 200"):
+        load_reference_payloads(reference_file)
+
+
+@pytest.mark.parametrize("name", ["secret.env", "reference.jsonl:hidden.jsonl"])
+def test_rejects_other_file_types_and_alternate_streams(tmp_path, name):
+    with pytest.raises(ValueError, match="JSONL reference"):
+        load_reference_payloads(tmp_path / name, allowed_root=tmp_path)

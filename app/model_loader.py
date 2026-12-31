@@ -2,10 +2,10 @@
 import logging
 import re
 
-import mlflow.sklearn
 from mlflow import MlflowClient
 
 from app.config import Settings
+from app.model_security import load_verified_skops
 
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ def load_model(settings: Settings):
         logger.warning("Integration mode: model is not approved for financial decisions")
 
     # Load the model from MLflow or a local directory.
-    model = mlflow.sklearn.load_model(settings.model_uri)
+    model = load_verified_skops(settings.model_uri)
 
     # Verify that probability prediction is supported.
     if not callable(getattr(model, "predict_proba", None)):

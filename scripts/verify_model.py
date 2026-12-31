@@ -16,6 +16,11 @@ def main() -> int:
     )
 
     parser.add_argument(
+        "--reference-root",
+        help="Absolute directory authorized to contain the reference file",
+    )
+
+    parser.add_argument(
         "--payloads",
         required=True,
         help="Path to reference transactions JSONL file",
@@ -35,6 +40,7 @@ def main() -> int:
         observed = verify_fingerprint(
             model,
             args.payloads,
+            allowed_root=args.reference_root,
         )
 
         print(f"Observed: {observed}")

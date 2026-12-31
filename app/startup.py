@@ -165,15 +165,9 @@ async def initialize_model(app: FastAPI):
 
         MODEL_LOADED.set(0)
 
-        # Latch terminal registry/integrity failures until an operator restarts
-        # the process. Never trigger a self-restart loop. Missing local models
-        # remain a supported offline-development state (including CI).
-        app.state.initialization_failed = (
-            settings is None
-            or settings.environment != "development"
-            or settings.model_uri.startswith("models:")
-            or settings.fingerprint_payload_path is not None
-        )
+        # Every terminal failure is unhealthy, including local development.
+        # Retryable outages stay in the loop above; never restart ourselves.
+        app.state.initialization_failed = True
 
         logger.error(
             "Model initialization failed: %s",
