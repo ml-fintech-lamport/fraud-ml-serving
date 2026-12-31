@@ -144,7 +144,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
 python -m pip install --upgrade pip
-python -m pip install -r requirements-dev.txt
+python -m pip install --only-binary=:all: --require-hashes -r requirements-dev.lock
 python -m pip check
 ```
 
@@ -164,6 +164,7 @@ See `.env.example` for the configuration template.
 | INFERENCE_THREADS | 1 |
 | MODEL_LOAD_RETRY_DELAY | 5 seconds |
 | FINGERPRINT_PAYLOAD_PATH | Required reference JSONL path for registry models |
+| FINGERPRINT_REFERENCE_ROOT | Approved absolute reference directory; Linux default /reference |
 
 The `.env.example` file is a configuration template and is not automatically loaded by the application.
 
@@ -185,6 +186,7 @@ $env:MODEL_URI = (Resolve-Path .\models).Path
 $env:FINGERPRINT_PAYLOAD_PATH = (
     Resolve-Path ..\fraud-ml-research\examples\sample_transactions.jsonl
 ).Path
+$env:FINGERPRINT_REFERENCE_ROOT = Split-Path $env:FINGERPRINT_PAYLOAD_PATH -Parent
 
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
@@ -294,7 +296,8 @@ Expected fingerprint:
 Manual verification:
 
 ```powershell
-python -m scripts.verify_model --payloads ..\fraud-ml-research\examples\sample_transactions.jsonl
+$reference = (Resolve-Path ..\fraud-ml-research\examples\sample_transactions.jsonl).Path
+python -m scripts.verify_model --payloads $reference --reference-root (Split-Path $reference -Parent)
 ```
 
 Verification has succeeded in:
@@ -350,10 +353,10 @@ bound shutdown time. `MODEL_LOAD_MAX_ATTEMPTS` is obsolete and ignored, includin
 in older deployment environments.
 
 During temporary failures `/health` remains 200, `/ready` remains 503, and the
-model-loaded gauge remains zero. Terminal registry, configuration, approval, or
-fingerprint failures latch `/health` to 503 as well. A missing local development
-model without a reference file remains a nonfatal offline-development state;
-this preserves the CI container smoke test.
+model-loaded gauge remains zero. Every terminal initialization failure, including
+local-file loading and fingerprint failures, latches `/health` to 503. CI tests
+temporary registry failure using an unreachable loopback URI and checks permanent
+failure separately; a missing local model is not used as a temporary-failure proxy.
 
 The fatal-error policy intentionally uses an unhealthy state with operator-controlled
 recovery rather than a self-restart loop. Docker HEALTHCHECK marks the container
@@ -400,7 +403,7 @@ python -m pytest tests/ -v
 Latest recorded result:
 
 ```text
-145 passed, 1 warning
+189 passed, 1 warning
 ```
 
 Coverage areas:
@@ -530,7 +533,7 @@ Kubernetes manifests, resource limits, autoscaling and CI/CD integration are coo
 | Windows fingerprint | Validated |
 | Linux Docker fingerprint | Validated |
 | FastAPI inference | Validated |
-| Automated tests | 145 passed |
+| Automated tests | 189 passed |
 | Prometheus metrics endpoint | Validated locally |
 | Non-root container | Validated |
 | Read-only container execution | Validated locally |
@@ -549,7 +552,7 @@ Kubernetes manifests, resource limits, autoscaling and CI/CD integration are coo
 - Model updates require a corresponding approved fingerprint.
 - Remote MLflow availability is required for production-mode initialization.
 - The production reference-file delivery mechanism must be agreed with the deployment team.
-- Direct dependencies are pinned, but a complete transitive dependency lock is not yet provided.
+- Runtime and development lockfiles include transitive versions and hashes; OS packages and the base-image tag are not fully locked.
 - Local inference measurements do not constitute a load benchmark.
 
 ## 20. Related Repositories
@@ -560,5 +563,8 @@ Kubernetes manifests, resource limits, autoscaling and CI/CD integration are coo
 - fraud-frontend: React application.
 
 ## 21. Project Context
+
+Security controls, lock regeneration, and remaining advisory/deployment risks are
+documented in [Security hardening](docs/security-hardening.md).
 
 Academic FinTech MLOps engineering project focused on reproducibility, model serving, reliability, observability and high availability.
