@@ -24,3 +24,6 @@ prometheus-client==0.26.0
 
 # HTTP communication and connection error handling
 requests==2.34.2
+
+# Safe parsing of MLflow artifact metadata (existing environment version)
+PyYAML==6.0.5

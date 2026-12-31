@@ -27,9 +27,9 @@ RUN groupadd --gid 10001 mlservice \
        --shell /usr/sbin/nologin \
        mlservice
 
-COPY requirements.txt .
+COPY requirements.lock .
 
-RUN python -m pip install --no-cache-dir -r requirements.txt \
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.lock \
     && python -m pip check
 
 COPY app/ ./app/
