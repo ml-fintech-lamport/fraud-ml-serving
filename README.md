@@ -397,8 +397,23 @@ Run the test suite:
 ```powershell
 Remove-Item Env:FINGERPRINT_PAYLOAD_PATH -ErrorAction SilentlyContinue
 
-python -m pytest tests/ -v
+python -m pytest tests/ -q --cov --cov-report=term-missing --cov-report=xml
 ```
+
+Coverage includes all Python modules in `app/` and `scripts/`, with relative
+source paths. The generated `coverage.xml` is ignored by Git. SonarCloud also
+analyzes the Dockerfile and GitHub Actions workflows.
+
+GitHub Actions runs Python and Docker validation on pull requests to `main` and
+pushes to `main` or `feature/ml-serving-setup`. SonarCloud scans pull requests
+and pushes to `main` after the tests publish `coverage.xml`. The feature-branch
+push run leaves analysis to its pull request run.
+
+The scanner uses the existing `SONAR_TOKEN` secret and the
+`SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` repository variables. If any of
+these inputs is unavailable, the configuration job warns and the scan is skipped.
+This also applies to fork pull requests without secrets. The scan job waits for
+the SonarCloud Quality Gate and fails if the gate fails.
 
 Latest recorded result:
 
