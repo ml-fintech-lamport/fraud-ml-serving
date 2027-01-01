@@ -1,5 +1,4 @@
 
-import argparse
 import sys
 
 from app.config import Settings
@@ -11,20 +10,10 @@ from app.fingerprint import (
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Verify the fraud model fingerprint"
-    )
-
-    parser.add_argument(
-        "--payloads",
-        required=True,
-        help="Reference JSONL file within the configured FINGERPRINT_REFERENCE_ROOT",
-    )
-
-    args = parser.parse_args()
-
     try:
         settings = Settings.from_env()
+        if not settings.fingerprint_payload_path:
+            raise ValueError("FINGERPRINT_PAYLOAD_PATH is required")
 
         print("Loading model...")
         model = load_model(settings)
@@ -34,7 +23,7 @@ def main() -> int:
 
         observed = verify_fingerprint(
             model,
-            args.payloads,
+            settings.fingerprint_payload_path,
         )
 
         print(f"Observed: {observed}")

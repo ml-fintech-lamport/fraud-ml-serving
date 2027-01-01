@@ -34,6 +34,7 @@ def load_reference_payloads(
     # files under /. An explicit root always takes precedence over this alias.
     if not configured_root and os.name == "posix" and str(path) == "/reference.jsonl":
         root = Path("/")
+        path = Path("reference.jsonl")
     data = read_regular_file(path, allowed_root=root, max_bytes=2 * 1024 * 1024)
     rows = []
     for line in data.decode("utf-8").splitlines():

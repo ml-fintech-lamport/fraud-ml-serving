@@ -166,6 +166,12 @@ See `.env.example` for the configuration template.
 | FINGERPRINT_PAYLOAD_PATH | Required reference JSONL path for registry models |
 | FINGERPRINT_REFERENCE_ROOT | Approved absolute reference directory; Linux default /reference |
 
+The verification CLI reads `FINGERPRINT_PAYLOAD_PATH` from the operator-controlled
+environment and takes no path arguments. Older commands using `--payloads PATH`
+must set `FINGERPRINT_PAYLOAD_PATH=PATH` in trusted deployment configuration and
+run `python -m scripts.verify_model`. Wrappers must not populate either fingerprint
+path variable from request or tenant input.
+
 The `.env.example` file is a configuration template and is not automatically loaded by the application.
 
 Credentials must be supplied through environment variables or deployment secrets.
@@ -298,7 +304,8 @@ Manual verification:
 ```powershell
 $reference = (Resolve-Path ..\fraud-ml-research\examples\sample_transactions.jsonl).Path
 $env:FINGERPRINT_REFERENCE_ROOT = Split-Path $reference -Parent
-python -m scripts.verify_model --payloads $reference
+$env:FINGERPRINT_PAYLOAD_PATH = $reference
+python -m scripts.verify_model
 ```
 
 Verification has succeeded in:
