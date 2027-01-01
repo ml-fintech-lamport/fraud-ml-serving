@@ -48,8 +48,15 @@ directory. Relative payload names resolve within that root. The existing exact
 read-only mount `/reference.jsonl` remains supported when the root setting is
 unset; this does not authorize any other file under `/`.
 
-For local development, explicitly authorize the directory containing the approved
-reference file, or pass `--reference-root` to `python -m scripts.verify_model`.
+Windows accepts ordinary local drive paths and relative filenames. The reader
+rejects UNC and device namespaces, drive-relative paths, reserved device names,
+alternate streams, and components ending in a space or dot. It rebuilds the
+target with the configured root's spelling, including on case-sensitive NTFS.
+
+For local development, set `FINGERPRINT_REFERENCE_ROOT` in the trusted process
+environment before invoking `python -m scripts.verify_model --payloads ...`.
+The verifier CLI selects a file within that root. Wrappers that pass an untrusted
+filename must keep the environment and working directory under operator control.
 Keep the reference root dedicated to approved test payloads, not credentials.
 The reader permits at most 2 MiB and exactly 200 transactions. The expected
 fingerprint and its rounding/probability calculation are unchanged.

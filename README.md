@@ -297,7 +297,8 @@ Manual verification:
 
 ```powershell
 $reference = (Resolve-Path ..\fraud-ml-research\examples\sample_transactions.jsonl).Path
-python -m scripts.verify_model --payloads $reference --reference-root (Split-Path $reference -Parent)
+$env:FINGERPRINT_REFERENCE_ROOT = Split-Path $reference -Parent
+python -m scripts.verify_model --payloads $reference
 ```
 
 Verification has succeeded in:

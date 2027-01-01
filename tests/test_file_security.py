@@ -1,12 +1,12 @@
 import os
 import stat
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
 
-from app.file_security import read_regular_file, _reject_reparse_points
+from app.file_security import read_regular_file, _path_within_root, _reject_reparse_points
 
 
 def test_reads_only_approved_regular_file(tmp_path):
@@ -42,6 +42,41 @@ def test_rejects_oversized_file(tmp_path):
 def test_rejects_directory(tmp_path):
     with pytest.raises((ValueError, OSError)):
         read_regular_file(tmp_path, allowed_root=tmp_path, max_bytes=100)
+
+
+@pytest.mark.parametrize("path", [
+    r"C:file.jsonl",
+    r"\file.jsonl",
+    r"\\server\share\file.jsonl",
+    r"\\?\C:\approved\file.jsonl",
+    r"\\.\C:\approved\file.jsonl",
+    r"subdir:stream\file.jsonl",
+    r"file.jsonl:stream",
+    r".. \file.jsonl",
+    r"alias.\file.jsonl",
+    r"NUL.jsonl",
+])
+def test_windows_rejects_ambiguous_namespaces_and_components(path):
+    with pytest.raises(ValueError):
+        _path_within_root(PureWindowsPath(path), PureWindowsPath(r"C:\approved"))
+
+
+@pytest.mark.parametrize("root", [r"\\server\share", r"\\?\C:\approved", r"C:\approved."])
+def test_windows_rejects_unsafe_configured_roots(root):
+    with pytest.raises(ValueError):
+        _path_within_root(PureWindowsPath("file.jsonl"), PureWindowsPath(root))
+
+
+def test_windows_uses_approved_root_spelling():
+    result = _path_within_root(
+        PureWindowsPath(r"C:\APPROVED\nested\file.jsonl"), PureWindowsPath(r"C:\approved"),
+    )
+    assert str(result) == r"C:\approved\nested\file.jsonl"
+
+
+def test_posix_rejects_double_slash_anchor():
+    with pytest.raises(ValueError, match="local filesystem root"):
+        _path_within_root(PurePosixPath("//approved/file.jsonl"), PurePosixPath("//approved"))
 
 
 @pytest.mark.parametrize("attributes", [stat.S_IFLNK, stat.S_IFREG])
