@@ -1,0 +1,13 @@
+[run]
+branch = True
+relative_files = True
+source =
+    app
+    scripts
+
+[report]
+include_namespace_packages = True
+precision = 2
+
+[xml]
+output = coverage.xml
